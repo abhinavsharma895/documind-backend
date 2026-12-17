@@ -1,17 +1,33 @@
-from fastapi import FastAPI
+from contextlib import asynccontextmanager
 import logging
 import time
 
-from fastapi import Request
+from fastapi import FastAPI, Request
+
+from agent.service import get_graph
+from api.routes_agent import router as agent_router
 from api.routes_auth import router as auth_router
 from api.routes_chat import router as chat_router
 from api.routes_documents import router as documents_router
 
-app = FastAPI(title="DocuMind API")
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logger = logging.getLogger("documind")
+
+
+@asynccontextmanager
+async def lifespan(app):
+    # Create the checkpoint tables before any request holds a database transaction.
+    # Doing it inside a request deadlocks on CREATE INDEX CONCURRENTLY.
+    get_graph()
+    yield
+
+
+app = FastAPI(title="DocuMind API", lifespan=lifespan)
 
 app.include_router(auth_router)
 app.include_router(documents_router)
 app.include_router(chat_router)
+app.include_router(agent_router)
 
 
 @app.get("/")
@@ -22,9 +38,6 @@ def root():
 @app.get("/health")
 def health():
     return {"status": "ok"}
-
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-logger = logging.getLogger("documind")
 
 
 @app.middleware("http")
