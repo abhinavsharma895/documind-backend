@@ -19,6 +19,8 @@ It supports document processing, embedding generation, hybrid retrieval, AI-powe
 - **Vector Embeddings:** Generate embeddings using Google Gemini.
 - **Hybrid Search:** Combine keyword-based BM25 retrieval and vector similarity search.
 - **AI Question Answering:** Generate contextual answers using Gemini.
+- **LangGraph Agent:** Choose a path for each question and call tools when needed.
+- **Human-in-the-Loop:** Ask for clarification, and for approval before any web search.
 - **Source References:** Return document references with page or paragraph information.
 - **Chat History:** Save and retrieve previous conversations.
 - **User Data Isolation:** Keep documents, chunks, and conversations associated with their respective users.
@@ -37,6 +39,8 @@ It supports document processing, embedding generation, hybrid retrieval, AI-powe
 | SQLAlchemy | Database ORM |
 | Google Gemini | LLM and embeddings |
 | LangChain | Document processing and retrieval |
+| LangGraph | Agent workflow |
+| Tavily | Web search |
 | BM25 | Keyword-based retrieval |
 | Reciprocal Rank Fusion | Combining search results |
 | DeepEval | RAG evaluation |
@@ -50,7 +54,13 @@ It supports document processing, embedding generation, hybrid retrieval, AI-powe
 ```text
 documind-backend/
 │
+├── agent/
+│   ├── graph.py
+│   ├── service.py
+│   └── tools.py
+│
 ├── api/
+│   ├── routes_agent.py
 │   ├── routes_auth.py
 │   ├── routes_chat.py
 │   ├── routes_documents.py
@@ -154,6 +164,9 @@ DOCUMIND_API_URL=your_frontend_url
 JWT_SECRET=your_secure_random_secret
 TOKEN_MINUTES=60
 
+# Web search (agent)
+TAVILY_API_KEY=your_tavily_api_key
+
 # DeepEval
 DEEPEVAL_TELEMETRY_OPT_OUT=YES
 GROQ_API_KEY=your_groq_api_key
@@ -218,6 +231,13 @@ FastAPI automatically generates interactive API documentation.
 | POST | `/documents/url` | Ingest webpage using URL |
 | DELETE | `/documents/{document_id}` | Delete a document |
 
+### Agent
+
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | `/agent/chat` | Ask the agent a question |
+| POST | `/agent/resume` | Answer a clarification or approve a web search |
+
 ### Chat
 
 | Method | Endpoint | Description |
@@ -281,6 +301,60 @@ DocuMind uses Retrieval-Augmented Generation (RAG) to answer questions using upl
                User
 ```
 
+## Agent Workflow 
+
+A LangGraph agent decides how to handle each question.
+
+```mermaid
+flowchart TD
+    Q[Question] --> R[route]
+    R -->|ambiguous| C[clarify: ask the user]
+    C --> R
+    R --> S[simple]
+    R --> M[multi]
+    R --> K[calculation]
+    R --> Y[summary]
+    R --> T[small talk]
+    R -->|outside, web allowed| A[ask approval]
+    A --> O[outside]
+    R -->|outside, web off| O
+```
+
+| Route | What it does |
+|---|---|
+| `simple` | One search, then answer |
+| `multi` | Up to 4 sub-queries, results merged without duplicates |
+| `calculation` | Search, then exact arithmetic or date differences with a calculator tool |
+| `summary` | Map-reduce summary of the selected documents, or all of them |
+| `outside` | Web search if approved, otherwise a refusal |
+| `small_talk` | Short friendly reply, no search |
+
+**Tools:** `retrieve_documents`, `calculator`, `summarize_document`, `web_search`
+
+**Safety limits:**
+
+- The agent asks for clarification at most once.
+- The calculator does not use `eval`.
+- Web answers are labelled as coming from the web.
+- Users can only resume their own runs.
+- Paused runs are saved in PostgreSQL, so they survive a server restart.
+
+### Example
+
+`POST /agent/chat`
+
+```json
+{"question": "How many days are in the odd semester?", "mode": "hybrid", "allow_web": true}
+```
+
+The response `status` is either `completed` or `needs_input`. If input is needed, send it to `POST /agent/resume`:
+
+```json
+{"run_id": "<run_id>", "answer": "handbook.pdf"}
+```
+
+For web search approval, send `"approved": true` or `false` instead of `answer`.
+
 ## Search Modes
 
 DocuMind supports three retrieval modes:
@@ -336,8 +410,8 @@ contextual_recall
 Evaluation results are stored in:
 
 ```text
-eval/results.json
-eval/results_detail.json
+.deepeval/results.json
+.deepeval/results_detail.json
 ```
 
 ## Testing
