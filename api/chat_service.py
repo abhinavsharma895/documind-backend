@@ -70,7 +70,6 @@ def retrieve(db: Session, user_id, question: str, document_ids, mode: str):
         docs = vector_results[:TOP_K]
     else:
         docs = reciprocal_rank_fusion([bm25_results, vector_results], top_n=TOP_K)
-
     get_client().update_current_span(
         output=[{"source": d.metadata.get("source"), "page": d.metadata.get("page"),
                  "text": d.page_content[:200]} for d in docs]

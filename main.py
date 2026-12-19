@@ -3,6 +3,7 @@ import logging
 import time
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 
 from agent.service import get_graph
 from api.routes_agent import router as agent_router
@@ -23,6 +24,17 @@ async def lifespan(app):
 
 
 app = FastAPI(title="DocuMind API", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        # "https://YOUR-REACT-FRONTEND.up.railway.app",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 app.include_router(auth_router)
 app.include_router(documents_router)
