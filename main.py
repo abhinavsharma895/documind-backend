@@ -28,7 +28,7 @@ app = FastAPI(title="DocuMind API", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
-        "http://localhost:5173",
+        "https://balanced-creativity-production-b0754601.up.railway.app",
         "https://documind-backend-production-30158045.up.railway.app",
     ],
     allow_credentials=True,
