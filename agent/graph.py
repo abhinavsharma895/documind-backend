@@ -8,6 +8,8 @@ route -> clarify (pause) -> route
 import logging
 from dataclasses import dataclass
 from typing import Any, Literal, TypedDict
+import re
+from database.chunk_store import load_user_chunks, to_documents
 
 from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 from langgraph.graph import END, START, StateGraph
@@ -121,7 +123,18 @@ def approve_web_node(state: State):
     return {"web_approved": reply is True}
 
 
+MAX_ALL_CHUNKS = 80
+
+
 def _search(state, runtime, query):
+    rows = load_user_chunks(runtime.context.db, runtime.context.user_id,
+                            state.get("document_ids"))
+    logger.info("chunks available: %d", len(rows))
+    if len(rows) <= MAX_ALL_CHUNKS:
+        # Small enough: the model reads everything, in the original order
+        rows.sort(key=lambda r: (str(r.document_id), r.chunk_index))
+        return to_documents(rows)
+    # Too many to send at once: search for the best matches
     return tools.retrieve_documents(
         runtime.context.db, runtime.context.user_id, query,
         state.get("document_ids"), state.get("mode", "hybrid"))
@@ -131,8 +144,12 @@ def _finish(state, docs, used, answer=None):
     if answer is None:
         answer = (chat_service._ask_model(_question(state), docs, _history_messages(state))
                   if docs else chat_service.NOT_FOUND_ANSWER)
-    return {"answer": answer, "sources": chat_service.build_sources(docs), "tools_used": used}
-
+    sources = chat_service.build_sources(docs)
+    cited = set()
+    for group in re.findall(r"\[([^\]]*SOURCE[^\]]*)\]", answer):
+        cited.update(int(n) for n in re.findall(r"\d+", group))
+    sources = [s for s in sources if s["id"] in cited] or sources[:4]
+    return {"answer": answer, "sources": sources, "tools_used": used}
 
 def _history_messages(state):
     from types import SimpleNamespace
