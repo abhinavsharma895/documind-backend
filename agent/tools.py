@@ -63,20 +63,65 @@ def retrieve_documents(db, user_id, query, document_ids=None, mode="hybrid", fil
 
 
 def web_search(query: str):
-    """Search the public web for information that is not in the user's documents."""
+    """Search the public web for relevant information."""
+
+    api_key = os.getenv("TAVILY_API_KEY")
+
+    if not api_key:
+        raise ValueError("TAVILY_API_KEY is missing")
+
+    payload = {
+        "query": query[:400],
+        "search_depth": "advanced",
+        "max_results": 6,
+        "topic": "general",
+        "include_answer": False
+    }
+
+    # Filter results based on the requested time period
+    query_lower = query.lower()
+
+    if "today" in query_lower:
+        payload["time_range"] = "day"
+
+    elif "this week" in query_lower:
+        payload["time_range"] = "week"
+
+    elif any(word in query_lower for word in [
+        "latest", "recent", "current", "news", "this month"
+    ]):
+        payload["time_range"] = "month"
+
     response = requests.post(
         "https://api.tavily.com/search",
-        headers={"Authorization": f"Bearer {os.environ['TAVILY_API_KEY']}"},
-        json={"query": query[:400], "max_results": 4},
-        timeout=20,
+        headers={
+            "Authorization": f"Bearer {api_key}"
+        },
+        json=payload,
+        timeout=30
     )
+
     response.raise_for_status()
+
+    results = response.json().get("results", [])
+
+    results.sort(
+        key=lambda r: r.get("score", 0),
+        reverse=True
+    )
+
     return [
         LCDocument(
-            page_content=r.get("content", "")[:2000],
-            metadata={"source": r.get("url", "web"), "title": r.get("title"), "file_type": "web_search"},
+            page_content=r.get("content", "")[:3000],
+            metadata={
+                "source": r.get("url", "web"),
+                "title": r.get("title"),
+                "file_type": "web_search",
+                "score": r.get("score", 0)
+            }
         )
-        for r in response.json().get("results", [])
+        for r in results
+        if r.get("content")
     ]
 
 
