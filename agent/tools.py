@@ -67,6 +67,19 @@ def web_search(query: str):
 
     api_key = os.getenv("TAVILY_API_KEY")
 
+    # Temporary debugging
+    print(
+        "TAVILY VARIABLE EXISTS:",
+        "TAVILY_API_KEY" in os.environ,
+        flush=True
+    )
+
+    print(
+        "TAVILY KEY LOADED:",
+        bool(api_key),
+        flush=True
+    )
+
     if not api_key:
         raise ValueError("TAVILY_API_KEY is missing")
 
